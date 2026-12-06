@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acme Ops Assistant</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1d2433; --muted: #667085; --line: #e4e7ec;
+    --accent: #2f5bea; --accent-soft: #eef2fe; --ok: #12805c; --warn: #b54708; --warn-soft: #fffaeb; --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; flex: 1; }
+  header select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .layout { display: grid; grid-template-columns: 1fr 340px; gap: 16px; padding: 16px 24px; height: calc(100vh - 58px); }
+  .chat { display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; min-height: 0; }
+  #messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
+  .msg { max-width: 78%; padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; }
+  .user { align-self: flex-end; background: var(--accent); color: #fff; }
+  .bot { align-self: flex-start; background: var(--bg); border: 1px solid var(--line); }
+  .bot.blocked { border-color: var(--bad); }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .cites { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+  .cite { font-size: 12.5px; background: var(--accent-soft); border-radius: 6px; padding: 4px 8px; }
+  .cite b { color: var(--accent); }
+  .approval { margin-top: 10px; padding: 10px; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 8px; font-size: 13.5px; }
+  .approval pre { margin: 6px 0; white-space: pre-wrap; font-size: 12.5px; }
+  .approval button { margin-right: 8px; }
+  details { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+  details li { margin: 2px 0; }
+  form { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+  input[type=text] { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--ink); border-color: var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  aside { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow-y: auto; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h2 { font-size: 14px; margin: 0 0 8px; }
+  .suggest button { display: block; width: 100%; text-align: left; margin-bottom: 6px; background: #fff; color: var(--ink); border-color: var(--line); font-size: 13.5px; }
+  .ticket { font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .ticket:first-of-type { border-top: 0; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); margin-left: 4px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; height: auto; } .chat { height: 70vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Acme Ops Assistant</h1>
+  <label for="who">Signed in as</label>
+  <select id="who"></select>
+  <button class="secondary" id="newchat" type="button">New chat</button>
+</header>
+
+<div class="layout">
+  <section class="chat">
+    <div id="messages" aria-live="polite"></div>
+    <form id="form">
+      <input type="text" id="input" placeholder="Ask about a policy, or ask me to open a ticket…" autocomplete="off" required>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </section>
+
+  <aside>
+    <div class="card suggest">
+      <h2>Try asking</h2>
+      <button type="button">What is the hotel limit in London?</button>
+      <button type="button">How do I request a security exception, and who approves it?</button>
+      <button type="button">Can I work from Spain for three weeks?</button>
+      <button type="button">My laptop was stolen at the airport, please open a ticket</button>
+      <button type="button">What's the status of ticket T-1001?</button>
+      <button type="button">What is my leave balance?</button>
+    </div>
+    <div class="card">
+      <h2>My tickets</h2>
+      <div id="tickets"></div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+let threadId = null;
+let busy = false;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function employeeId() { return $("#who").value; }
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", "X-Employee-Id": employeeId() },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `Request failed (${res.status})`);
+  return data;
+}
+
+function addUser(text) {
+  $("#messages").append(el("div", "msg user", text));
+  scroll();
+}
+
+function scroll() { const m = $("#messages"); m.scrollTop = m.scrollHeight; }
+
+function renderReply(r) {
+  const box = el("div", "msg bot" + (r.status === "blocked" ? " blocked" : ""));
+  box.append(el("div", "", r.answer));
+
+  if (r.citations && r.citations.length) {
+    const cites = el("div", "cites");
+    for (const c of r.citations) {
+      const line = el("div", "cite");
+      line.append(el("b", "", `[${c.source_id}] `), document.createTextNode(`${c.title} › ${c.section}`));
+      line.title = c.snippet;
+      cites.append(line);
+    }
+    box.append(cites);
+  }
+
+  if (r.status === "awaiting_approval" && r.pending_approval) {
+    const p = r.pending_approval;
+    const card = el("div", "approval");
+    card.append(el("strong", "", `Approval needed: ${p.tool}`));
+    card.append(el("pre", "", JSON.stringify(p.arguments, null, 2)));
+    const yes = el("button", "", "Approve");
+    const no = el("button", "secondary", "Reject");
+    yes.type = no.type = "button";
+    yes.onclick = () => decide(true, card);
+    no.onclick = () => decide(false, card);
+    card.append(yes, no);
+    box.append(card);
+  }
+
+  if (r.steps && r.steps.length) {
+    const d = el("details");
+    d.append(el("summary", "", `Agent trace · ${r.steps.length} steps · intent: ${r.intent || "n/a"}`));
+    const ol = el("ol");
+    for (const s of r.steps) ol.append(el("li", "", `${s.agent} (${s.duration_ms} ms): ${s.summary}`));
+    d.append(ol);
+    box.append(d);
+  }
+
+  $("#messages").append(box);
+  scroll();
+}
+
+function renderError(err) {
+  $("#messages").append(el("div", "msg bot blocked", `Error: ${err.message}`));
+  scroll();
+}
+
+function setBusy(v) { busy = v; $("#send").disabled = v; $("#input").disabled = v; }
+
+async function send(text) {
+  if (busy || !text.trim()) return;
+  addUser(text);
+  setBusy(true);
+  try {
+    const r = await api("/v1/chat", { message: text, thread_id: threadId });
+    threadId = r.thread_id;
+    renderReply(r);
+    loadTickets();
+  } catch (e) { renderError(e); }
+  setBusy(false);
+  $("#input").focus();
+}
+
+async function decide(approved, card) {
+  card.querySelectorAll("button").forEach((b) => (b.disabled = true));
+  setBusy(true);
+  try {
+    const r = await api(`/v1/approvals/${threadId}`, { approved });
+    renderReply(r);
+    loadTickets();
+  } catch (e) { renderError(e); }
+  setBusy(false);
+}
+
+async function loadTickets() {
+  const box = $("#tickets");
+  try {
+    const list = await api("/v1/tickets");
+    box.replaceChildren();
+    if (!list.length) box.append(el("div", "meta", "No tickets yet."));
+    for (const t of list.slice(0, 8)) {
+      const row = el("div", "ticket");
+      row.append(el("b", "", t.ticket_id + " "), document.createTextNode(t.title));
+      row.append(el("span", "pill", t.status), el("span", "pill", t.priority));
+      box.append(row);
+    }
+  } catch (e) { box.replaceChildren(el("div", "meta", e.message)); }
+}
+
+function newChat() {
+  threadId = null;
+  $("#messages").replaceChildren(el("div", "msg bot",
+    "Hi! Ask me about Acme Corp policies, or ask me to open a support ticket, check a ticket, or look up a profile."));
+}
+
+async function init() {
+  const people = await api("/v1/employees");
+  for (const p of people) {
+    const o = el("option", "", `${p.name} (${p.employee_id}, ${p.role})`);
+    o.value = p.employee_id;
+    $("#who").append(o);
+  }
+  $("#who").onchange = () => { newChat(); loadTickets(); };
+  $("#newchat").onclick = newChat;
+  $("#form").onsubmit = (e) => { e.preventDefault(); const t = $("#input").value; $("#input").value = ""; send(t); };
+  document.querySelectorAll(".suggest button").forEach((b) => (b.onclick = () => send(b.textContent)));
+  newChat();
+  loadTickets();
+}
+init();
+</script>
+</body>
+</html>

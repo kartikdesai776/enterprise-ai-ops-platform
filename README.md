@@ -1,5 +1,10 @@
 # Enterprise AI Ops Platform
 
+[![CI](https://github.com/kartikdesai776/enterprise-ai-ops-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/kartikdesai776/enterprise-ai-ops-platform/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+![Eval: 44/45](https://img.shields.io/badge/eval-44%2F45%20passed-brightgreen)
+
 An internal assistant for a company's employees, built as a team of six AI agents. It answers
 questions about company policy with citations to the exact policy section, and it can act in
 business systems (open support tickets, check ticket status, look up employee profiles). Any

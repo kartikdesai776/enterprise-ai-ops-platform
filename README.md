@@ -238,6 +238,10 @@ static/          web UI
 tests/
 ```
 
+## License
+
+[MIT](LICENSE)
+
 ## Before using this for real
 
 This is a portfolio and learning project. A production deployment would replace the `X-Employee-Id`
